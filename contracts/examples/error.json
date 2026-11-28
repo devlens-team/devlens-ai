@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "rate_limited",
+    "message": "Model sağlayıcısı istek sınırına ulaşıldı, biraz sonra tekrar deneyin.",
+    "retryable": true
+  }
+}

@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DevLens API kontratı (v1)",
+  "description": "Backend (Spring Boot) ile AI servisi (devlens-ai) arasındaki JSON sözleşmesi. Tek kaynak bu dosyadır.",
+  "$defs": {
+    "Sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "RepoPath": {
+      "description": "Repo köküne göre yol. '/' ile başlamaz, '..' bölümü içermez.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?!(?:.*/)?\\.\\.(?:/|$)).+$"
+    },
+    "Severity": { "enum": ["low", "medium", "high", "critical"] },
+    "Category": {
+      "enum": [
+        "sql_injection",
+        "command_injection",
+        "path_traversal",
+        "authz",
+        "input_validation",
+        "logic_error",
+        "other"
+      ]
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "latency_ms": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["input_tokens", "output_tokens", "latency_ms"],
+      "additionalProperties": false
+    },
+    "Finding": {
+      "description": "Bir PR'daki tek bir bulgu. Satırlar PR head'indeki (yeni) dosyanın satır numaralarıdır.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "file": { "$ref": "#/$defs/RepoPath" },
+        "line_start": { "type": "integer", "minimum": 1 },
+        "line_end": { "type": "integer", "minimum": 1 },
+        "category": { "$ref": "#/$defs/Category" },
+        "severity": { "$ref": "#/$defs/Severity" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "explanation": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "string", "minLength": 1 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "required": [
+        "id", "file", "line_start", "line_end", "category",
+        "severity", "title", "explanation", "evidence", "confidence"
+      ],
+      "additionalProperties": false
+    },
+    "DiffFile": {
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/RepoPath" },
+        "previous_path": { "$ref": "#/$defs/RepoPath" },
+        "status": { "enum": ["added", "modified", "removed", "renamed"] },
+        "patch": {
+          "description": "GitHub'ın verdiği unified diff (hunk'lar). Binary veya çok büyük dosyada boş string.",
+          "type": "string"
+        },
+        "language": { "type": "string", "minLength": 1 },
+        "truncated": { "type": "boolean" }
+      },
+      "required": ["path", "status", "patch", "language"],
+      "additionalProperties": false
+    },
+    "ContextFile": {
+      "description": "Backend'in AI servisine verdiği ek dosya içeriği. AI servisi repo'ya ve GitHub'a erişmez.",
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/RepoPath" },
+        "content": { "type": "string" },
+        "role": { "enum": ["full_file", "related_function", "existing_test"] }
+      },
+      "required": ["path", "content"],
+      "additionalProperties": false
+    },
+    "SkippedFile": {
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/RepoPath" },
+        "reason": {
+          "enum": ["binary", "too_large", "unsupported_language", "generated", "token_limit"]
+        }
+      },
+      "required": ["path", "reason"],
+      "additionalProperties": false
+    },
+    "AnalyzeRequest": {
+      "description": "POST /v1/analyze gövdesi (backend -> AI servisi).",
+      "type": "object",
+      "properties": {
+        "repo": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+        "pr_number": { "type": "integer", "minimum": 1 },
+        "head_sha": { "$ref": "#/$defs/Sha" },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 300,
+          "items": { "$ref": "#/$defs/DiffFile" }
+        },
+        "context_files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ContextFile" }
+        },
+        "context_level": { "enum": ["diff", "functions", "tests"] },
+        "provider": { "enum": ["gemini", "local"] },
+        "prompt_version": { "type": "string", "pattern": "^[a-z_]+_v[0-9]+$" }
+      },
+      "required": ["repo", "pr_number", "head_sha", "files", "context_level", "provider", "prompt_version"],
+      "additionalProperties": false
+    },
+    "AnalyzeResponse": {
+      "description": "POST /v1/analyze yanıtı (AI servisi -> backend).",
+      "type": "object",
+      "properties": {
+        "head_sha": { "$ref": "#/$defs/Sha" },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/Finding" } },
+        "skipped_files": { "type": "array", "items": { "$ref": "#/$defs/SkippedFile" } },
+        "model": { "type": "string", "minLength": 1 },
+        "provider": { "enum": ["gemini", "local"] },
+        "prompt_version": { "type": "string", "pattern": "^[a-z_]+_v[0-9]+$" },
+        "usage": { "$ref": "#/$defs/Usage" }
+      },
+      "required": ["head_sha", "findings", "model", "provider", "prompt_version", "usage"],
+      "additionalProperties": false
+    },
+    "PatchRequest": {
+      "description": "POST /v1/patch gövdesi (backend -> AI servisi). file_contents yamalanacak dosyaların PR head'indeki tam içeriğidir.",
+      "type": "object",
+      "properties": {
+        "finding": { "$ref": "#/$defs/Finding" },
+        "head_sha": { "$ref": "#/$defs/Sha" },
+        "file_contents": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/ContextFile" }
+        },
+        "provider": { "enum": ["gemini", "local"] },
+        "prompt_version": { "type": "string", "pattern": "^[a-z_]+_v[0-9]+$" }
+      },
+      "required": ["finding", "head_sha", "file_contents", "provider", "prompt_version"],
+      "additionalProperties": false
+    },
+    "Edit": {
+      "description": "'search' bloğu dosyada TAM BİR KEZ eşleşmelidir.",
+      "type": "object",
+      "properties": {
+        "path": { "$ref": "#/$defs/RepoPath" },
+        "search": { "type": "string", "minLength": 1 },
+        "replace": { "type": "string" }
+      },
+      "required": ["path", "search", "replace"],
+      "additionalProperties": false
+    },
+    "NewFile": {
+      "description": "v1'de yalnızca tests/ altında yeni .py test dosyası eklenebilir.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "pattern": "^tests?/(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.py$" },
+        "content": { "type": "string", "minLength": 1 }
+      },
+      "required": ["path", "content"],
+      "additionalProperties": false
+    },
+    "Patch": {
+      "description": "POST /v1/patch yanıtı (AI servisi -> backend). Dosya silme ve yeniden adlandırma yok.",
+      "type": "object",
+      "properties": {
+        "finding_id": { "type": "string", "minLength": 1 },
+        "source_sha": { "$ref": "#/$defs/Sha" },
+        "status": { "enum": ["ok", "no_patch"] },
+        "reason": { "type": "string" },
+        "edits": { "type": "array", "items": { "$ref": "#/$defs/Edit" } },
+        "new_files": { "type": "array", "items": { "$ref": "#/$defs/NewFile" } },
+        "explanation": { "type": "string" },
+        "model": { "type": "string", "minLength": 1 },
+        "usage": { "$ref": "#/$defs/Usage" }
+      },
+      "required": ["finding_id", "source_sha", "status", "edits", "new_files", "explanation", "model", "usage"],
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "ok" } } },
+      "then": { "properties": { "edits": { "minItems": 1 } } },
+      "else": { "properties": { "edits": { "maxItems": 0 }, "new_files": { "maxItems": 0 } } }
+    },
+    "Error": {
+      "description": "AI servisi hata gövdesi (HTTP 4xx/5xx ile birlikte). retryable=true ise backend tekrar dener.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": { "enum": ["invalid_request", "model_error", "timeout", "rate_limited", "internal"] },
+            "message": { "type": "string", "minLength": 1 },
+            "retryable": { "type": "boolean" }
+          },
+          "required": ["code", "message", "retryable"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["error"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "f-001",
+  "file": "app/db.py",
+  "line_start": 42,
+  "line_end": 43,
+  "category": "sql_injection",
+  "severity": "high",
+  "title": "Kullanıcı girdisi SQL sorgusuna doğrudan ekleniyor",
+  "explanation": "user_id değeri f-string ile sorguya eklendiği için saldırgan sorguyu değiştirebilir. Parametreli sorgu kullanılmalı.",
+  "evidence": "query = f\"SELECT * FROM users WHERE id = {user_id}\"",
+  "confidence": 0.86
+}
