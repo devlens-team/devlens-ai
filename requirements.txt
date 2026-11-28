@@ -2,7 +2,11 @@
 fastapi==0.165.0
 uvicorn==0.55.0
 pydantic==2.14.4
+google-genai==3.6.1
+python-dotenv==1.2.4
+# google-genai bu ikisini kullanabiliyor; zaman asimi hatalari icin dogrudan import edilir
+httpx==0.29.0
+httpx2==2.16.2
 
 # Test
-httpx==0.29.0
 -r contracts/requirements.txt

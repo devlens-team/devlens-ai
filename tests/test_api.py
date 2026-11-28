@@ -33,6 +33,8 @@ def assert_error(response, status_code, code):
 @pytest.fixture(autouse=True)
 def fake_mode(monkeypatch):
     monkeypatch.setenv("DEVLENS_FAKE_LLM", "1")
+    # Testler gelistiricinin ortamindaki gercek anahtari kullanmasin.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
 
 def test_health():
@@ -126,12 +128,25 @@ def test_unknown_route_uses_error_body():
     assert_error(client.get("/yok"), 404, "invalid_request")
 
 
-@pytest.mark.parametrize("provider", ["gemini", "local"])
-def test_real_providers_are_not_ready_yet(monkeypatch, provider):
+@pytest.mark.parametrize("provider,status_code", [("gemini", 503), ("local", 501)])
+def test_unavailable_providers(monkeypatch, provider, status_code):
     monkeypatch.delenv("DEVLENS_FAKE_LLM")
     request = example_request()
     request["provider"] = provider
-    assert_error(client.post("/v1/analyze", json=request), 501, "model_error")
+    assert_error(client.post("/v1/analyze", json=request), status_code, "model_error")
+
+
+def test_files_over_the_size_limit_are_skipped(monkeypatch):
+    monkeypatch.setattr("app.main.MAX_DIFF_CHARS", 300)
+    request = example_request()
+    big = dict(request["files"][0], path="app/big.py", patch="@@ -0,0 +1 @@\n+" + "x" * 400)
+    request["files"].insert(0, big)
+    response = client.post("/v1/analyze", json=request)
+
+    body = response.json()
+    validate(body, "AnalyzeResponse")
+    assert body["skipped_files"] == [{"path": "app/big.py", "reason": "token_limit"}]
+    assert body["findings"][0]["file"] == "app/db.py"
 
 
 def test_unexpected_error_does_not_leak_details(monkeypatch):

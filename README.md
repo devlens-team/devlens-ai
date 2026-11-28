@@ -14,15 +14,46 @@ python -m pip install -r requirements.txt
 
 ## Calistirma
 
-Gercek LLM baglantisi henuz yok. Entegrasyonu denemek icin sahte modu acin:
+Ilk kurulumda `.env` dosyasini olusturup `GEMINI_API_KEY` degerini yazin
+([Google AI Studio](https://aistudio.google.com/apikey)):
+
+```powershell
+copy .env.example .env
+notepad .env
+```
+
+```powershell
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+`.env` degistiyse servisi yeniden baslatin. `.env` commit edilmez.
+
+Gemini'nin ucretsiz katmaninda gonderilen icerik Google urunlerini iyilestirmek icin kullanilabilir
+(guncel sartlara bakin). Gizli kod gondermeyin.
+
+| Degisken | Varsayilan | Aciklama |
+|---|---|---|
+| `GEMINI_API_KEY` | - | Zorunlu |
+| `GEMINI_MODEL` | `gemini-3.6-flash` | |
+| `GEMINI_TIMEOUT_SECONDS` | `90` | Backend'in `AI_READ_TIMEOUT` degerinden kucuk olmali |
+| `DEVLENS_FAKE_LLM` | - | `1` ise LLM cagrilmaz |
+
+### Sahte mod
+
+Anahtar olmadan entegrasyonu denemek icin:
 
 ```powershell
 $env:DEVLENS_FAKE_LLM = "1"
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-Sahte modda yanitta `model` alani `fake` olur ve bulgular gercek analiz degildir.
-Sahte mod kapaliyken `/v1/analyze` 501 doner.
+Yanitta `model` alani `fake` olur ve bulgular gercek analiz degildir.
+
+## Bulgu dogrulama
+
+Modelin dondurdugu her bulgu denetlenir; su durumlarda elenir: semaya uymuyorsa, dosya istekte
+yoksa, satir araligi diff'te gorunen bir satiri kapsamiyorsa, kanit diff'te bulunmuyorsa, guven
+degeri 0.5'in altindaysa ya da ayni sorun tekrar ediyorsa. Elenen sayilari loga yazilir.
 
 Ornek istek (ikinci bir PowerShell penceresinde, repo kokunden):
 
@@ -36,7 +67,7 @@ Invoke-RestMethod http://localhost:8000/v1/analyze -Method Post -ContentType "ap
 | Uc nokta | Durum |
 |---|---|
 | `GET /health` | Hazir |
-| `POST /v1/analyze` | Yalnizca sahte mod |
+| `POST /v1/analyze` | Hazir (`gemini`); `local` henuz yok |
 | `POST /v1/patch` | Henuz yok |
 
 ## Test

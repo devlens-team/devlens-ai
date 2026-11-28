@@ -1,6 +1,6 @@
 """LLM cagirmadan sabit bicimli bulgu ureten provider. Yalnizca entegrasyon ve test icindir."""
 from app.diff import new_file_lines
-from app.models import AnalyzeRequest, DiffFile, Finding
+from app.models import AnalyzeRequest, DiffFile
 from app.providers.base import Provider, ProviderResult
 
 
@@ -13,22 +13,22 @@ class FakeProvider(Provider):
             output_tokens=0,
         )
 
-    def _first_added_line(self, files: list[DiffFile]) -> list[Finding]:
+    def _first_added_line(self, files: list[DiffFile]) -> list[dict]:
         for file in files:
             for line in new_file_lines(file.patch):
-                if line.added and line.text.strip():
+                # Cok kisa satirlar kanit denetiminden gecmez.
+                if line.added and len(line.text.strip()) >= 4:
                     return [
-                        Finding(
-                            id="f-001",
-                            file=file.path,
-                            line_start=line.number,
-                            line_end=line.number,
-                            category="other",
-                            severity="low",
-                            title="[SAHTE] Ornek bulgu",
-                            explanation="Bu bulgu gercek bir analiz degildir; entegrasyonu denemek icin uretildi.",
-                            evidence=line.text.strip(),
-                            confidence=0.5,
-                        )
+                        {
+                            "file": file.path,
+                            "line_start": line.number,
+                            "line_end": line.number,
+                            "category": "other",
+                            "severity": "low",
+                            "title": "[SAHTE] Ornek bulgu",
+                            "explanation": "Bu bulgu gercek bir analiz degildir; entegrasyonu denemek icin uretildi.",
+                            "evidence": line.text.strip(),
+                            "confidence": 0.5,
+                        }
                     ]
         return []
