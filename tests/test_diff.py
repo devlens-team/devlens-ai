@@ -1,4 +1,4 @@
-from app.diff import DiffLine, new_file_lines
+from app.diff import DiffLine, diff_lines, new_file_lines
 
 
 def numbers(lines):
@@ -14,6 +14,13 @@ def test_multiple_hunks_use_new_file_numbers():
         (4, False),
         (11, True),
         (12, False),
+    ]
+
+
+def test_removed_lines_are_kept_without_numbers():
+    assert diff_lines("@@ -5,2 +5 @@\n a\n-b") == [
+        DiffLine(number=5, text="a", added=False),
+        DiffLine(number=None, text="b", added=False),
     ]
 
 

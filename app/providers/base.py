@@ -1,13 +1,13 @@
-"""LLM cagrilarinin arkasinda durdugu arayuz. GeminiProvider ve LocalProvider bunu uygulayacak."""
+"""LLM cagrilarinin arkasinda durdugu arayuz. LocalProvider da bunu uygulayacak."""
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from app.models import AnalyzeRequest, DiffFile, Finding
+from app.models import AnalyzeRequest, DiffFile
 
 
 @dataclass(frozen=True)
 class ProviderResult:
-    findings: list[Finding]
+    findings: list  # dogrulanmamis ham bulgular; app.validation suzer ve kimlik verir
     model: str
     input_tokens: int
     output_tokens: int

@@ -1,4 +1,4 @@
-"""GitHub'in verdigi unified diff'ten yeni dosyanin satirlarini cikarir."""
+"""GitHub'in verdigi unified diff'i satirlarina ayirir."""
 import re
 from dataclasses import dataclass
 
@@ -7,13 +7,13 @@ _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 @dataclass(frozen=True)
 class DiffLine:
-    number: int  # yeni dosyadaki satir numarasi
+    number: int | None  # yeni dosyadaki satir numarasi; silinen satirda None
     text: str
-    added: bool  # False ise degismemis baglam satiri
+    added: bool  # numarasi olan ve False olan satir degismemis baglam satiridir
 
 
-def new_file_lines(patch: str) -> list[DiffLine]:
-    """Diff'te gorunen ve yeni dosyada bulunan satirlar (eklenen + baglam)."""
+def diff_lines(patch: str) -> list[DiffLine]:
+    """Hunk'lardaki tum satirlar, diff sirasiyla (eklenen, silinen, baglam)."""
     lines: list[DiffLine] = []
     old_left = new_left = number = 0
 
@@ -32,6 +32,7 @@ def new_file_lines(patch: str) -> list[DiffLine]:
             continue
         if marker == "-":
             old_left -= 1
+            lines.append(DiffLine(number=None, text=text, added=False))
             continue
         if marker != "+":
             old_left -= 1
@@ -40,3 +41,8 @@ def new_file_lines(patch: str) -> list[DiffLine]:
         new_left -= 1
 
     return lines
+
+
+def new_file_lines(patch: str) -> list[DiffLine]:
+    """Diff'te gorunen ve yeni dosyada bulunan satirlar (eklenen + baglam)."""
+    return [line for line in diff_lines(patch) if line.number is not None]
