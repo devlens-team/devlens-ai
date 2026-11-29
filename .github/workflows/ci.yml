@@ -1,0 +1,19 @@
+name: AI Service CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      # Testler Gemini'ye gitmez; API anahtari gerekmez.
+      - run: python -m pytest -q
