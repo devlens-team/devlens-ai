@@ -39,7 +39,12 @@ Rules for findings:
 - If there is no real defect, return an empty findings list.
 """
 
-SYSTEM_PROMPTS = {"review_v1": _REVIEW_V1}
+# v2: yalnizca bulgu metinlerinin dili degisti.
+_REVIEW_V2 = _REVIEW_V1.replace(
+    "Write title and explanation in Turkish.", "Write title and explanation in English."
+)
+
+SYSTEM_PROMPTS = {"review_v1": _REVIEW_V1, "review_v2": _REVIEW_V2}
 
 
 def build_user_prompt(request: AnalyzeRequest, files: list[DiffFile]) -> str:

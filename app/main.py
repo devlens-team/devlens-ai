@@ -29,7 +29,7 @@ register_error_handlers(app)
 
 @lru_cache(maxsize=1)
 def _gemini_provider(settings: GeminiSettings) -> GeminiProvider:
-    return GeminiProvider(create_client(settings), settings.model)
+    return GeminiProvider(create_client(settings), settings.model, settings.fallback_models)
 
 
 def get_provider(name: ProviderName) -> Provider:

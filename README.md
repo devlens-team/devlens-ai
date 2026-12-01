@@ -35,7 +35,8 @@ Gemini'nin ucretsiz katmaninda gonderilen icerik Google urunlerini iyilestirmek 
 |---|---|---|
 | `GEMINI_API_KEY` | - | Zorunlu |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | |
-| `GEMINI_TIMEOUT_SECONDS` | `90` | Backend'in `AI_READ_TIMEOUT` degerinden kucuk olmali |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite` | Asil model gecici hata verirse sirayla denenir; `none` kapatir |
+| `GEMINI_TIMEOUT_SECONDS` | `90` | Model basina. Model sayisi ile carpimi backend'in `AI_READ_TIMEOUT` degerinden kucuk olmali |
 | `DEVLENS_FAKE_LLM` | - | `1` ise LLM cagrilmaz |
 
 ### Sahte mod
@@ -48,6 +49,12 @@ python -m uvicorn app.main:app --reload --port 8000
 ```
 
 Yanitta `model` alani `fake` olur ve bulgular gercek analiz degildir.
+
+## Yedek model
+
+Gemini yogunluk (503), istek siniri (429) ya da zaman asimi verirse servis siradaki yedek modeli
+dener. Yanittaki `model` alani gercekten yanit veren modeli gosterir. Asil modelde anahtar ya da
+model adi hatasi olursa yedege gecilmez.
 
 ## Bulgu dogrulama
 
