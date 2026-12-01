@@ -55,15 +55,17 @@ class StubClient:
     """genai.Client yerine gecer: hazir yaniti dondurur ya da hatayi firlatir."""
 
     def __init__(self, outcome):
+        # Sozluk verilirse her modelin kendi sonucu olur.
         self.outcome = outcome
         self.calls = []
         self.models = self
 
     def generate_content(self, **kwargs):
         self.calls.append(kwargs)
-        if isinstance(self.outcome, Exception):
-            raise self.outcome
-        return self.outcome
+        outcome = self.outcome[kwargs["model"]] if isinstance(self.outcome, dict) else self.outcome
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
 
 @pytest.fixture
@@ -71,9 +73,11 @@ def post(monkeypatch):
     """Verilen Gemini sonucuyla /v1/analyze cagirir."""
     monkeypatch.delenv("DEVLENS_FAKE_LLM", raising=False)
 
-    def send(outcome, **request_changes):
+    def send(outcome, fallback_models=(), **request_changes):
         stub = StubClient(outcome)
-        monkeypatch.setattr("app.main.get_provider", lambda name: GeminiProvider(stub, "test-model"))
+        monkeypatch.setattr(
+            "app.main.get_provider", lambda name: GeminiProvider(stub, "test-model", fallback_models)
+        )
         client = TestClient(app, raise_server_exceptions=False)
         return client.post("/v1/analyze", json=example_request(**request_changes)), stub
 
@@ -134,6 +138,54 @@ def test_failures_use_contract_error(post, outcome, status_code, code, retryable
     validate(body, "Error")
     assert (body["error"]["code"], body["error"]["retryable"]) == (code, retryable)
     assert "gizli ayrinti" not in response.text
+
+
+@pytest.mark.parametrize("failure", [api_error(503), api_error(429), httpx.ReadTimeout("t")])
+def test_fallback_model_answers_when_the_main_model_cannot(post, failure):
+    outcomes = {"test-model": failure, "yedek": reply(json.dumps({"findings": [FINDING]}))}
+    response, stub = post(outcomes, fallback_models=("yedek",))
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "yedek"
+    assert [call["model"] for call in stub.calls] == ["test-model", "yedek"]
+
+
+def test_permanent_error_of_the_main_model_is_not_hidden(post):
+    response, stub = post(api_error(403), fallback_models=("yedek",))
+
+    assert response.json()["error"]["retryable"] is False
+    assert [call["model"] for call in stub.calls] == ["test-model"]
+
+
+def test_main_error_is_returned_when_every_model_fails(post):
+    outcomes = {"test-model": api_error(503), "yok": api_error(404), "yogun": api_error(429)}
+    response, stub = post(outcomes, fallback_models=("yok", "yogun"))
+
+    body = response.json()
+    assert (body["error"]["code"], body["error"]["retryable"]) == ("model_error", True)
+    assert "503" in body["error"]["message"]
+    assert [call["model"] for call in stub.calls] == ["test-model", "yok", "yogun"]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("", ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")),
+        (" a , b ", ("a", "b")),
+        ("none", ()),
+    ],
+)
+def test_fallback_models_come_from_environment(monkeypatch, value, expected):
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", value)
+
+    assert gemini_settings().fallback_models == expected
+
+
+@pytest.mark.parametrize("version,language", [("review_v1", "Turkish"), ("review_v2", "English")])
+def test_prompt_version_selects_the_language(post, version, language):
+    _, stub = post(reply('{"findings": []}'), prompt_version=version)
+
+    assert f"Write title and explanation in {language}." in stub.calls[0]["config"].system_instruction
 
 
 def test_unknown_prompt_version_is_rejected(post):

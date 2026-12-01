@@ -56,9 +56,11 @@ def create_client(settings: GeminiSettings) -> genai.Client:
 
 
 class GeminiProvider(Provider):
-    def __init__(self, client: genai.Client, model: str):
+    def __init__(self, client: genai.Client, model: str, fallback_models: tuple[str, ...] = ()):
         self._client = client
         self._model = model
+        # Denenme sirasi; ayni ad iki kez denenmez.
+        self._models = list(dict.fromkeys((model, *fallback_models)))
 
     def analyze(self, request: AnalyzeRequest, files: list[DiffFile]) -> ProviderResult:
         system_prompt = SYSTEM_PROMPTS.get(request.prompt_version)
@@ -67,20 +69,40 @@ class GeminiProvider(Provider):
         if not files:
             return ProviderResult(findings=[], model=self._model, input_tokens=0, output_tokens=0)
 
-        response = self._generate(system_prompt, build_user_prompt(request, files))
+        model, response = self._generate(system_prompt, build_user_prompt(request, files))
         usage = response.usage_metadata
         return ProviderResult(
             findings=_read_findings(response),
-            model=self._model,
+            model=model,
             input_tokens=(usage and usage.prompt_token_count) or 0,
             output_tokens=((usage and usage.candidates_token_count) or 0)
             + ((usage and usage.thoughts_token_count) or 0),
         )
 
-    def _generate(self, system_prompt: str, user_prompt: str) -> types.GenerateContentResponse:
+    def _generate(
+        self, system_prompt: str, user_prompt: str
+    ) -> tuple[str, types.GenerateContentResponse]:
+        """Yanit veren modelin adi ve yaniti.
+
+        Asil model gecici bir hata verirse (yogunluk, istek siniri, zaman asimi) yedekler sirayla
+        denenir. Hicbiri yanit vermezse asil modelin hatasi doner.
+        """
+        first_failure: ApiError | None = None
+        for model in self._models:
+            try:
+                return model, self._call(model, system_prompt, user_prompt)
+            except ApiError as error:
+                # Asil modeldeki kalici hata (anahtar, model adi) yedekle gizlenmez.
+                if first_failure is None and not error.retryable:
+                    raise
+                first_failure = first_failure or error
+                logger.warning("Model %s yanit veremedi: %s", model, error.message)
+        raise first_failure
+
+    def _call(self, model: str, system_prompt: str, user_prompt: str) -> types.GenerateContentResponse:
         try:
             return self._client.models.generate_content(
-                model=self._model,
+                model=model,
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
@@ -90,7 +112,7 @@ class GeminiProvider(Provider):
             )
         except errors.APIError as error:
             # Ayrinti yalnizca sunucu loguna; yanitta durum kodu yeterli.
-            logger.warning("Gemini hatasi %s %s: %s", error.code, error.status, error.message)
+            logger.warning("Gemini hatasi %s %s %s: %s", model, error.code, error.status, error.message)
             raise _from_api_error(error.code) from error
         except _TIMEOUT_ERRORS as error:
             raise ApiError(504, "timeout", "Gemini zamaninda yanit vermedi", retryable=True) from error
