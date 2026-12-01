@@ -69,13 +69,26 @@ Invoke-RestMethod http://localhost:8000/v1/analyze -Method Post -ContentType "ap
   -InFile contracts/examples/analyze-request.json
 ```
 
+## Yama onerisi
+
+`POST /v1/patch` bir bulgu ve dosyalarin tam icerigiyle cagrilir (`prompt_version: patch_v1`). Model
+"bu blogu bul, bununla degistir" biciminde edit'ler dondurur. Her edit verilen dosyaya uygulanarak
+denetlenir: dosya istekte olmali, aranan blok dosyada tam bir kez gecmeli, ayni dosyadaki edit'ler
+cakismamali, yeni dosya yalnizca `tests/` altinda `.py` olmali. Uymayan yama hata degil,
+`status: "no_patch"` ve nedeniyle doner. Dosya CRLF kullaniyorsa edit'ler de CRLF ile doner.
+
+```powershell
+Invoke-RestMethod http://localhost:8000/v1/patch -Method Post -ContentType "application/json" `
+  -InFile contracts/examples/patch-request.json
+```
+
 ## Uc noktalar
 
 | Uc nokta | Durum |
 |---|---|
 | `GET /health` | Hazir |
 | `POST /v1/analyze` | Hazir (`gemini`); `local` henuz yok |
-| `POST /v1/patch` | Henuz yok |
+| `POST /v1/patch` | Hazir (`gemini`, `patch_v1`); `local` henuz yok |
 
 ## Test
 
