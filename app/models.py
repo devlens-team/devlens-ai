@@ -112,3 +112,47 @@ class AnalyzeResponse(ContractModel):
     provider: ProviderName
     prompt_version: PromptVersion
     usage: Usage
+
+
+class PatchRequest(ContractModel):
+    finding: Finding
+    head_sha: Sha
+    # Yamalanacak dosyalarin PR head'indeki tam icerigi.
+    file_contents: Annotated[list[ContextFile], Field(min_length=1, max_length=20)]
+    provider: ProviderName
+    prompt_version: PromptVersion
+
+
+class Edit(ContractModel):
+    path: RepoPath
+    # Dosyada tam bir kez eslesmelidir.
+    search: NonEmptyStr
+    replace: str
+
+
+class NewFile(ContractModel):
+    # v1'de yalnizca tests/ altinda yeni .py test dosyasi.
+    path: Annotated[
+        str, Field(pattern=r"^tests?/[A-Za-z0-9_./-]+\.py$"), AfterValidator(_check_repo_path)
+    ]
+    content: NonEmptyStr
+
+
+class Patch(ContractModel):
+    finding_id: NonEmptyStr
+    source_sha: Sha
+    status: Literal["ok", "no_patch"]
+    reason: str | None = None
+    edits: list[Edit]
+    new_files: list[NewFile]
+    explanation: str
+    model: NonEmptyStr
+    usage: Usage
+
+    @model_validator(mode="after")
+    def _check_status(self):
+        if self.status == "ok" and not self.edits:
+            raise ValueError("status ok ise en az bir edit olmali")
+        if self.status == "no_patch" and (self.edits or self.new_files):
+            raise ValueError("status no_patch ise edits ve new_files bos olmali")
+        return self

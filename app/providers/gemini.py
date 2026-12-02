@@ -10,9 +10,9 @@ from google.genai import errors, types
 
 from app.config import GeminiSettings
 from app.errors import ApiError
-from app.models import AnalyzeRequest, Category, DiffFile, Severity
-from app.prompts import SYSTEM_PROMPTS, build_user_prompt
-from app.providers.base import Provider, ProviderResult
+from app.models import AnalyzeRequest, Category, DiffFile, PatchRequest, Severity
+from app.prompts import PATCH_PROMPTS, SYSTEM_PROMPTS, build_patch_prompt, build_user_prompt
+from app.providers.base import PatchResult, Provider, ProviderResult
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,35 @@ RESPONSE_SCHEMA = {
     "required": ["findings"],
 }
 
+_EDIT_PROPERTIES = {
+    "path": {"type": "string"},
+    "search": {"type": "string"},
+    "replace": {"type": "string"},
+}
+_NEW_FILE_PROPERTIES = {"path": {"type": "string"}, "content": {"type": "string"}}
+
+PATCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["ok", "no_patch"]},
+        "reason": {"type": "string"},
+        "edits": {
+            "type": "array",
+            "items": {"type": "object", "properties": _EDIT_PROPERTIES, "required": list(_EDIT_PROPERTIES)},
+        },
+        "new_files": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": _NEW_FILE_PROPERTIES,
+                "required": list(_NEW_FILE_PROPERTIES),
+            },
+        },
+        "explanation": {"type": "string"},
+    },
+    "required": ["status", "edits", "new_files", "explanation"],
+}
+
 
 def create_client(settings: GeminiSettings) -> genai.Client:
     # SDK tekrar denemesi kapali birakilir: tekrar karari retryable bayragiyla backend'indir.
@@ -69,18 +98,30 @@ class GeminiProvider(Provider):
         if not files:
             return ProviderResult(findings=[], model=self._model, input_tokens=0, output_tokens=0)
 
-        model, response = self._generate(system_prompt, build_user_prompt(request, files))
-        usage = response.usage_metadata
+        model, response = self._generate(system_prompt, build_user_prompt(request, files), RESPONSE_SCHEMA)
+        input_tokens, output_tokens = _tokens(response)
         return ProviderResult(
-            findings=_read_findings(response),
+            findings=_read_json(response, "findings", list),
             model=model,
-            input_tokens=(usage and usage.prompt_token_count) or 0,
-            output_tokens=((usage and usage.candidates_token_count) or 0)
-            + ((usage and usage.thoughts_token_count) or 0),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+
+    def patch(self, request: PatchRequest) -> PatchResult:
+        system_prompt = PATCH_PROMPTS.get(request.prompt_version)
+        if system_prompt is None:
+            raise ApiError(422, "invalid_request", "Bilinmeyen prompt_version", retryable=False)
+        model, response = self._generate(system_prompt, build_patch_prompt(request), PATCH_SCHEMA)
+        input_tokens, output_tokens = _tokens(response)
+        return PatchResult(
+            raw=_read_json(response, None, dict),
+            model=model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
         )
 
     def _generate(
-        self, system_prompt: str, user_prompt: str
+        self, system_prompt: str, user_prompt: str, schema: dict
     ) -> tuple[str, types.GenerateContentResponse]:
         """Yanit veren modelin adi ve yaniti.
 
@@ -90,7 +131,7 @@ class GeminiProvider(Provider):
         first_failure: ApiError | None = None
         for model in self._models:
             try:
-                return model, self._call(model, system_prompt, user_prompt)
+                return model, self._call(model, system_prompt, user_prompt, schema)
             except ApiError as error:
                 # Asil modeldeki kalici hata (anahtar, model adi) yedekle gizlenmez.
                 if first_failure is None and not error.retryable:
@@ -99,7 +140,9 @@ class GeminiProvider(Provider):
                 logger.warning("Model %s yanit veremedi: %s", model, error.message)
         raise first_failure
 
-    def _call(self, model: str, system_prompt: str, user_prompt: str) -> types.GenerateContentResponse:
+    def _call(
+        self, model: str, system_prompt: str, user_prompt: str, schema: dict
+    ) -> types.GenerateContentResponse:
         try:
             return self._client.models.generate_content(
                 model=model,
@@ -107,7 +150,7 @@ class GeminiProvider(Provider):
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
                     response_mime_type="application/json",
-                    response_json_schema=RESPONSE_SCHEMA,
+                    response_json_schema=schema,
                 ),
             )
         except errors.APIError as error:
@@ -136,7 +179,16 @@ def _from_api_error(status: int) -> ApiError:
     )
 
 
-def _read_findings(response: types.GenerateContentResponse) -> list:
+def _tokens(response: types.GenerateContentResponse) -> tuple[int, int]:
+    usage = response.usage_metadata
+    return (
+        (usage and usage.prompt_token_count) or 0,
+        ((usage and usage.candidates_token_count) or 0) + ((usage and usage.thoughts_token_count) or 0),
+    )
+
+
+def _read_json(response: types.GenerateContentResponse, key: str | None, expected: type):
+    """Yanittaki JSON (key verilirse onun altindaki deger); beklenen turde degilse hata."""
     candidate = response.candidates[0] if response.candidates else None
     if candidate is None:
         raise ApiError(502, "model_error", "Gemini yanit uretmedi (istek engellenmis olabilir)", retryable=False)
@@ -148,9 +200,11 @@ def _read_findings(response: types.GenerateContentResponse) -> list:
             retryable=False,
         )
     try:
-        findings = json.loads(response.text or "")["findings"]
+        value = json.loads(response.text or "")
+        if key is not None:
+            value = value[key]
     except (ValueError, KeyError, TypeError) as error:
         raise ApiError(502, "model_error", "Gemini yaniti beklenen JSON degil", retryable=True) from error
-    if not isinstance(findings, list):
+    if not isinstance(value, expected):
         raise ApiError(502, "model_error", "Gemini yaniti beklenen JSON degil", retryable=True)
-    return findings
+    return value
