@@ -237,3 +237,47 @@ def test_settings_defaults_and_key_is_not_printed(monkeypatch):
 
 def test_client_can_be_created():
     assert create_client(GeminiSettings(api_key="x", model="m", timeout_seconds=5)) is not None
+
+
+def test_selected_model_is_tried_first(post):
+    outcomes = {"test-model": reply(json.dumps({"findings": []})), "yedek": reply(json.dumps({"findings": [FINDING]}))}
+    response, stub = post(outcomes, fallback_models=("yedek",), model="yedek")
+
+    assert response.status_code == 200
+    assert response.json()["model"] == "yedek"
+    assert [call["model"] for call in stub.calls] == ["yedek"]
+
+
+def test_main_model_is_the_fallback_of_a_selected_model(post):
+    outcomes = {"test-model": reply(json.dumps({"findings": [FINDING]})), "yedek": api_error(503)}
+    response, stub = post(outcomes, fallback_models=("yedek",), model="yedek")
+
+    assert response.json()["model"] == "test-model"
+    assert [call["model"] for call in stub.calls] == ["yedek", "test-model"]
+
+
+def test_unknown_model_is_rejected(post):
+    response, stub = post(reply(json.dumps({"findings": []})), model="baska-model")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert stub.calls == []
+
+
+def test_models_lists_main_model_first(monkeypatch):
+    monkeypatch.delenv("DEVLENS_FAKE_LLM", raising=False)
+    monkeypatch.setenv("GEMINI_MODEL", "ana")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", "yedek,ana")
+
+    body = TestClient(app).get("/v1/models").json()
+
+    assert body == {"provider": "gemini", "default": "ana", "models": ["ana", "yedek"], "fake": False}
+
+
+def test_models_in_fake_mode(monkeypatch):
+    monkeypatch.setenv("DEVLENS_FAKE_LLM", "1")
+
+    body = TestClient(app).get("/v1/models").json()
+
+    assert body["fake"] is True
+    assert body["models"] == ["fake"]
