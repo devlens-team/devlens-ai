@@ -16,6 +16,8 @@ def _check_repo_path(value: str) -> str:
 RepoPath = Annotated[str, Field(min_length=1, max_length=1024), AfterValidator(_check_repo_path)]
 Sha = Annotated[str, Field(pattern=r"^[0-9a-f]{7,64}$")]
 PromptVersion = Annotated[str, Field(pattern=r"^[a-z_]+_v[0-9]+$")]
+# Istege bagli model secimi; servisin izin verdigi modellerden biri olmali (GET /v1/models).
+ModelName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")]
 NonEmptyStr = Annotated[str, Field(min_length=1)]
 NonNegativeInt = Annotated[int, Field(ge=0)]
 LineNumber = Annotated[int, Field(ge=1)]
@@ -72,6 +74,7 @@ class AnalyzeRequest(ContractModel):
     context_level: Literal["diff", "functions", "tests"]
     provider: ProviderName
     prompt_version: PromptVersion
+    model: ModelName | None = None
 
 
 class Finding(ContractModel):
@@ -121,6 +124,7 @@ class PatchRequest(ContractModel):
     file_contents: Annotated[list[ContextFile], Field(min_length=1, max_length=20)]
     provider: ProviderName
     prompt_version: PromptVersion
+    model: ModelName | None = None
 
 
 class Edit(ContractModel):
@@ -156,3 +160,12 @@ class Patch(ContractModel):
         if self.status == "no_patch" and (self.edits or self.new_files):
             raise ValueError("status no_patch ise edits ve new_files bos olmali")
         return self
+
+
+class ModelList(BaseModel):
+    """Secilebilecek modeller. fake: servis sahte modda; secim etkisizdir."""
+
+    provider: ProviderName
+    default: str
+    models: list[str]
+    fake: bool

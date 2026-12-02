@@ -62,10 +62,12 @@ pytest
 | `evidence` | Koddaki ilgili satır(lar) |
 | `confidence` | 0 ile 1 arası güven değeri |
 
-**AnalyzeRequest:** `repo`, `pr_number`, `head_sha`, `files[]` (`path`, `status`, `patch`, `language`), isteğe bağlı `context_files[]`, `context_level` (`diff`, `functions`, `tests`), `provider` (`gemini`, `local`), `prompt_version`.
+**AnalyzeRequest:** `repo`, `pr_number`, `head_sha`, `files[]` (`path`, `status`, `patch`, `language`), isteğe bağlı `context_files[]`, `context_level` (`diff`, `functions`, `tests`), `provider` (`gemini`, `local`), `prompt_version`, isteğe bağlı `model` (servisin `GET /v1/models` ile listelediği modellerden biri; yoksa varsayılan model, bilinmeyen model 422 `invalid_request`).
 
 **AnalyzeResponse:** `head_sha`, `findings[]`, isteğe bağlı `skipped_files[]`, `model`, `provider`, `prompt_version`, `usage` (token ve gecikme).
 
-**PatchRequest:** `finding`, `head_sha`, `file_contents[]` (yamalanacak dosyaların tam içeriği), `provider`, `prompt_version`.
+**PatchRequest:** `finding`, `head_sha`, `file_contents[]` (yamalanacak dosyaların tam içeriği), `provider`, `prompt_version`, isteğe bağlı `model`.
 
 **Patch:** `finding_id`, `source_sha`, `status`, `reason`, `edits[]`, `new_files[]`, `explanation`, `model`, `usage`.
+
+**GET /v1/models:** seçilebilecek modeller: `provider`, `default`, `models[]` (ilki varsayılan), `fake` (sahte modda seçim etkisizdir). Seçilen model önce denenir; geçici hata verirse listedeki diğerleri yedek olarak denenir.

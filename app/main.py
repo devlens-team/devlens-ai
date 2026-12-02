@@ -11,6 +11,7 @@ from app.models import (
     AnalyzeRequest,
     AnalyzeResponse,
     DiffFile,
+    ModelList,
     Patch,
     PatchRequest,
     ProviderName,
@@ -75,6 +76,16 @@ def split_files(files: list[DiffFile]) -> tuple[list[DiffFile], list[SkippedFile
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "UP"}
+
+
+@app.get("/v1/models")
+def models() -> ModelList:
+    """Secilebilecek modeller. Anahtar gerektirmez; secilen model istekte `model` alaniyla gelir."""
+    if fake_llm_enabled():
+        return ModelList(provider="gemini", default="fake", models=["fake"], fake=True)
+    settings = gemini_settings()
+    names = list(dict.fromkeys((settings.model, *settings.fallback_models)))
+    return ModelList(provider="gemini", default=settings.model, models=names, fake=False)
 
 
 @app.post("/v1/analyze")

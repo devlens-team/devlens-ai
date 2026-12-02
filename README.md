@@ -89,6 +89,7 @@ Invoke-RestMethod http://localhost:8000/v1/patch -Method Post -ContentType "appl
 | `GET /health` | Hazir |
 | `POST /v1/analyze` | Hazir (`gemini`); `local` henuz yok |
 | `POST /v1/patch` | Hazir (`gemini`, `patch_v1`); `local` henuz yok |
+| `GET /v1/models` | Secilebilecek modeller (`GEMINI_MODEL` ve yedekleri); istekte `model` ile biri secilir |
 
 ## Test
 

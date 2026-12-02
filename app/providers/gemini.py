@@ -95,10 +95,13 @@ class GeminiProvider(Provider):
         system_prompt = SYSTEM_PROMPTS.get(request.prompt_version)
         if system_prompt is None:
             raise ApiError(422, "invalid_request", "Bilinmeyen prompt_version", retryable=False)
+        order = self._order(request.model)
         if not files:
-            return ProviderResult(findings=[], model=self._model, input_tokens=0, output_tokens=0)
+            return ProviderResult(findings=[], model=order[0], input_tokens=0, output_tokens=0)
 
-        model, response = self._generate(system_prompt, build_user_prompt(request, files), RESPONSE_SCHEMA)
+        model, response = self._generate(
+            system_prompt, build_user_prompt(request, files), RESPONSE_SCHEMA, order
+        )
         input_tokens, output_tokens = _tokens(response)
         return ProviderResult(
             findings=_read_json(response, "findings", list),
@@ -111,7 +114,9 @@ class GeminiProvider(Provider):
         system_prompt = PATCH_PROMPTS.get(request.prompt_version)
         if system_prompt is None:
             raise ApiError(422, "invalid_request", "Bilinmeyen prompt_version", retryable=False)
-        model, response = self._generate(system_prompt, build_patch_prompt(request), PATCH_SCHEMA)
+        model, response = self._generate(
+            system_prompt, build_patch_prompt(request), PATCH_SCHEMA, self._order(request.model)
+        )
         input_tokens, output_tokens = _tokens(response)
         return PatchResult(
             raw=_read_json(response, None, dict),
@@ -120,8 +125,21 @@ class GeminiProvider(Provider):
             output_tokens=output_tokens,
         )
 
+    @property
+    def models(self) -> list[str]:
+        """Secilebilecek modeller; ilki varsayilan."""
+        return list(self._models)
+
+    def _order(self, preferred: str | None) -> list[str]:
+        """Denenme sirasi: secilen model once, kalanlar yedek olarak."""
+        if preferred is None:
+            return self._models
+        if preferred not in self._models:
+            raise ApiError(422, "invalid_request", "Bilinmeyen model", retryable=False)
+        return [preferred, *(model for model in self._models if model != preferred)]
+
     def _generate(
-        self, system_prompt: str, user_prompt: str, schema: dict
+        self, system_prompt: str, user_prompt: str, schema: dict, order: list[str]
     ) -> tuple[str, types.GenerateContentResponse]:
         """Yanit veren modelin adi ve yaniti.
 
@@ -129,7 +147,7 @@ class GeminiProvider(Provider):
         denenir. Hicbiri yanit vermezse asil modelin hatasi doner.
         """
         first_failure: ApiError | None = None
-        for model in self._models:
+        for model in order:
             try:
                 return model, self._call(model, system_prompt, user_prompt, schema)
             except ApiError as error:
